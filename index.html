@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TubeCast - YouTube Remote Controller</title>
+    <!-- Tailwind CSS for modern modern layout and styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons for modern, beautiful music controls -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- PeerJS for seamless peer-to-peer remote signals -->
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <!-- QRCode.js to make connecting your phone instant and easy -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top right, #1e1b4b, #090514);
+        }
+        .glow-red {
+            box-shadow: 0 0 25px rgba(239, 68, 68, 0.25);
+        }
+        .glow-blue {
+            box-shadow: 0 0 25px rgba(59, 130, 246, 0.25);
+        }
+        /* Custom styled Range Slider for track scrubbing and volume */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #374151;
+            border-radius: 9999px;
+            height: 6px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -5px;
+            background-color: #ef4444;
+            border-radius: 9999px;
+            height: 16px;
+            width: 16px;
+            transition: transform 0.1s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+    </style>
+</head>
+<body class="text-gray-100 min-h-full flex flex-col justify-between overflow-x-hidden">
+
+    <!-- App Header / Brand -->
+    <header class="w-full max-w-7xl mx-auto px-6 py-5 flex items-center justify-between border-b border-gray-800/60">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-red-600 rounded-xl flex items-center justify-center shadow-lg shadow-red-600/30">
+                <i class="fa-solid fa-play text-white text-lg"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight bg-gradient-to-r from-red-500 to-rose-400 bg-clip-text text-transparent">TubeCast</h1>
+                <p class="text-xs text-gray-400 font-medium">Phone to PC YouTube Controller</p>
+            </div>
+        </div>
+        <div id="connection-badge" class="hidden px-3 py-1 bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-semibold rounded-full items-center gap-1.5 transition-all duration-300">
+            <span class="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
+            <span id="badge-text">Disconnected</span>
+        </div>
+    </header>
+
+    <!-- Protocol Security Warning Banner (Hidden by default) -->
+    <div id="protocol-warning" class="hidden max-w-md mx-auto mt-4 px-6">
+        <div class="p-4 bg-amber-500/10 border border-amber-500/20 text-amber-300 rounded-2xl text-xs space-y-2">
+            <div class="flex items-start gap-2.5">
+                <i class="fa-solid fa-triangle-exclamation text-base mt-0.5 text-amber-400"></i>
+                <div>
+                    <h4 class="font-bold text-sm text-amber-200">Local File Sandboxing Detected</h4>
+                    <p class="mt-1 leading-relaxed">Your browser is restricting Peer connections because you opened this file directly from WhatsApp (<code>content://</code>) or local storage (<code>file://</code>).</p>
+                    <p class="mt-1.5 font-semibold text-white">To bypass: Upload this HTML file to a free hosting service like GitHub Pages, Netlify, or Vercel, or host a simple local web server.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Dynamic Container -->
+    <main class="flex-grow w-full max-w-7xl mx-auto px-6 py-8 flex flex-col justify-center items-center">
+
+        <!-- SCREEN 1: Device Role Selection Screen -->
+        <div id="selection-screen" class="w-full max-w-md bg-gray-900/60 backdrop-blur-md border border-gray-800/80 p-8 rounded-3xl shadow-2xl text-center space-y-6 transition-all duration-300">
+            <div class="space-y-2">
+                <h2 class="text-2xl font-bold text-white">Choose device mode</h2>
+                <p class="text-sm text-gray-400">Which device are you setting up right now?</p>
+            </div>
+            
+            <div class="grid grid-cols-1 gap-4 pt-2">
+                <!-- Laptop / Host Button -->
+                <button onclick="initHost()" class="group flex items-center gap-5 p-5 bg-gradient-to-r from-gray-800/50 to-gray-800/20 border border-gray-800 hover:border-red-500/50 rounded-2xl text-left transition-all duration-300 transform hover:-translate-y-1">
+                    <div class="w-14 h-14 bg-red-500/10 group-hover:bg-red-500/20 text-red-400 rounded-xl flex items-center justify-center text-2xl transition-all duration-300">
+                        <i class="fa-solid fa-laptop"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-lg text-white group-hover:text-red-400 transition-colors">Laptop (Host)</h3>
+                        <p class="text-xs text-gray-400">Plays video & audio on this device.</p>
+                    </div>
+                </button>
+
+                <!-- Phone / Remote Button -->
+                <button onclick="initRemoteView()" class="group flex items-center gap-5 p-5 bg-gradient-to-r from-gray-800/50 to-gray-800/20 border border-gray-800 hover:border-blue-500/50 rounded-2xl text-left transition-all duration-300 transform hover:-translate-y-1">
+                    <div class="w-14 h-14 bg-blue-500/10 group-hover:bg-blue-500/20 text-blue-400 rounded-xl flex items-center justify-center text-2xl transition-all duration-300">
+                        <i class="fa-solid fa-mobile-screen-button"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-lg text-white group-hover:text-blue-400 transition-colors">Phone (Remote)</h3>
+                        <p class="text-xs text-gray-400">Controls the music from your hand.</p>
+                    </div>
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN 2: Laptop (Host) Player Interface -->
+        <div id="host-screen" class="hidden w-full grid grid-cols-1 lg:grid-cols-3 gap-8 items-start transition-all duration-300">
+            <!-- Left Side: YouTube Player Frame -->
+            <div class="lg:col-span-2 space-y-4">
+                <div class="relative aspect-video w-full bg-black rounded-3xl overflow-hidden shadow-2xl border border-gray-800/80 glow-red">
+                    <!-- YouTube API Iframe will replace this div -->
+                    <div id="player" class="absolute inset-0 w-full h-full"></div>
+                    <div id="player-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-gray-950">
+                        <i class="fa-brands fa-youtube text-red-600 text-6xl animate-pulse mb-4"></i>
+                        <h3 class="text-lg font-bold">Waiting for remote command</h3>
+                        <p class="text-sm text-gray-400 max-w-sm mt-1">Ready to cast. Select a song or genre from your phone remote.</p>
+                    </div>
+                </div>
+                <!-- Mini Player Information Bar -->
+                <div class="bg-gray-900/40 border border-gray-800/50 p-5 rounded-2xl flex items-center justify-between">
+                    <div>
+                        <span class="text-xs font-semibold uppercase tracking-wider text-red-500">Now Casting</span>
+                        <h3 id="host-track-title" class="font-bold text-lg text-white mt-1 truncate max-w-md">No media playing</h3>
+                        <p id="host-track-channel" class="text-xs text-gray-400 mt-0.5">Connect your phone to search & queue audio</p>
+                    </div>
+                    <div id="player-status-dot" class="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gray-800 text-gray-400">
+                        <span class="w-2 h-2 rounded-full bg-gray-500"></span>
+                        <span id="player-status-label">Idle</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Side: Connection Hub -->
+            <div class="bg-gray-900/60 border border-gray-800/80 p-6 rounded-3xl shadow-xl space-y-6">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Connection Hub</h2>
+                    <p class="text-xs text-gray-400 mt-1">Connect your smartphone using any of these methods.</p>
+                </div>
+
+                <!-- Setup QR Code Box -->
+                <div class="flex flex-col items-center py-4 bg-gray-950/60 rounded-2xl border border-gray-800/60">
+                    <div id="qrcode" class="p-3 bg-white rounded-xl shadow-lg"></div>
+                    <p class="text-xs text-gray-400 mt-3 font-medium">Scan QR code with your Phone Camera</p>
+                </div>
+
+                <div class="relative flex py-2 items-center">
+                    <div class="flex-grow border-t border-gray-800"></div>
+                    <span class="flex-shrink mx-4 text-gray-500 text-xs font-semibold tracking-widest uppercase">Or Enter Code</span>
+                    <div class="flex-grow border-t border-gray-800"></div>
+                </div>
+
+                <!-- Digital Pairing Code -->
+                <div class="text-center space-y-2">
+                    <p class="text-xs text-gray-400">Manual pairing code at: <strong class="text-gray-200">tubecast.app</strong></p>
+                    <div class="flex items-center justify-center gap-2">
+                        <div id="pairing-code" class="text-3xl font-mono font-black tracking-widest text-red-500 bg-red-500/10 px-6 py-3 rounded-2xl border border-red-500/20 animate-pulse">
+                            ----
+                        </div>
+                        <button onclick="copyPairingLink()" title="Copy Pairing Link" class="p-3.5 bg-gray-800 hover:bg-gray-700 active:bg-gray-800 text-gray-300 rounded-2xl border border-gray-700/60 transition-colors">
+                            <i class="fa-regular fa-copy"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Connected Devices Status -->
+                <div id="connection-status" class="bg-gray-950/40 p-4 rounded-2xl border border-gray-800/40 text-center">
+                    <p class="text-sm text-gray-400">Remote Status: <span id="remote-count-label" class="text-yellow-500 font-bold">Waiting for connection...</span></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- SCREEN 3: Phone (Remote) Control Interface -->
+        <div id="remote-screen" class="hidden w-full max-w-md bg-gray-900/50 backdrop-blur-md border border-gray-800 p-6 rounded-3xl shadow-2xl space-y-6 transition-all duration-300">
+            
+            <!-- Connection Setup (if not auto-connected via QR code) -->
+            <div id="remote-pairing-box" class="space-y-4">
+                <div class="text-center space-y-2">
+                    <i class="fa-solid fa-signal text-blue-500 text-3xl animate-bounce"></i>
+                    <h2 class="text-xl font-bold">Connect to Laptop</h2>
+                    <p class="text-xs text-gray-400">Enter the 4-digit code displayed on your computer screen.</p>
+                </div>
+                <div class="flex gap-2">
+                    <input type="text" id="join-code-input" placeholder="e.g. A4G9" class="w-full text-center text-lg font-mono tracking-widest bg-gray-950 border border-gray-800 hover:border-blue-500/50 focus:border-blue-500 rounded-xl px-4 py-3 text-white placeholder-gray-600 outline-none transition-colors uppercase">
+                    <button onclick="connectToHost()" class="px-6 py-3 bg-blue-600 hover:bg-blue-500 font-bold rounded-xl shadow-lg shadow-blue-600/20 hover:shadow-blue-500/30 transition-all flex items-center justify-center gap-2">
+                        <span>Connect</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- REMOTE CONTROL PANEL (Revealed when Connected) -->
+            <div id="remote-controls" class="hidden space-y-6">
+                <!-- Now Playing Details -->
+                <div class="bg-gray-950/60 p-4 rounded-2xl border border-gray-800/60 flex items-center gap-4">
+                    <div class="w-16 h-16 bg-gray-800 rounded-xl overflow-hidden flex-shrink-0 relative">
+                        <img id="remote-thumbnail" src="https://placehold.co/150x150/1e1b4b/ffffff?text=Tube" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/150x150/1e1b4b/ffffff?text=Tube'">
+                        <div class="absolute inset-0 bg-black/40 flex items-center justify-center">
+                            <i class="fa-brands fa-youtube text-red-500 text-xl"></i>
+                        </div>
+                    </div>
+                    <div class="min-w-0 flex-grow">
+                        <span class="text-[10px] font-bold uppercase text-red-500 tracking-wider">Now Controlling</span>
+                        <h4 id="remote-track-title" class="font-bold text-sm text-white truncate">No video loaded</h4>
+                        <p id="remote-track-channel" class="text-xs text-gray-400 truncate mt-0.5">Tap quick-vibe or search below</p>
+                    </div>
+                </div>
+
+                <!-- Custom Scrubbing Track Bar -->
+                <div class="space-y-1">
+                    <input type="range" id="remote-progress-bar" min="0" max="100" value="0" class="w-full" oninput="onScrubStart()" onchange="onScrubEnd(this.value)">
+                    <div class="flex justify-between text-[10px] text-gray-400 font-semibold px-0.5">
+                        <span id="remote-current-time">0:00</span>
+                        <span id="remote-duration">0:00</span>
+                    </div>
+                </div>
+
+                <!-- Primary Playback Buttons -->
+                <div class="flex items-center justify-between px-4">
+                    <!-- Backward skip -->
+                    <button onclick="sendRemoteCommand('skipBackward')" class="w-12 h-12 bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white rounded-full flex items-center justify-center transition-all">
+                        <i class="fa-solid fa-backward-step text-lg"></i>
+                    </button>
+                    <!-- Seek Backward -10s -->
+                    <button onclick="sendRemoteCommand('seekBack10')" class="w-12 h-12 bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white rounded-full flex items-center justify-center transition-all">
+                        <i class="fa-solid fa-arrow-rotate-left"></i>
+                    </button>
+                    <!-- Main Play / Pause Circle -->
+                    <button id="remote-play-btn" onclick="togglePlayPause()" class="w-20 h-20 bg-gradient-to-tr from-red-600 to-rose-500 hover:from-red-500 hover:to-rose-400 text-white rounded-full flex items-center justify-center shadow-lg shadow-red-600/30 hover:shadow-red-500/40 hover:scale-105 transition-all">
+                        <i id="remote-play-icon" class="fa-solid fa-play text-2xl ml-1"></i>
+                    </button>
+                    <!-- Seek Forward +10s -->
+                    <button onclick="sendRemoteCommand('seekForward10')" class="w-12 h-12 bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white rounded-full flex items-center justify-center transition-all">
+                        <i class="fa-solid fa-arrow-rotate-right"></i>
+                    </button>
+                    <!-- Forward Skip -->
+                    <button onclick="sendRemoteCommand('skipForward')" class="w-12 h-12 bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white rounded-full flex items-center justify-center transition-all">
+                        <i class="fa-solid fa-forward-step text-lg"></i>
+                    </button>
+                </div>
+
+                <!-- Volume Level Control Panel -->
+                <div class="bg-gray-950/40 p-4 rounded-2xl border border-gray-800/40 flex items-center gap-3">
+                    <button onclick="toggleMute()" class="text-gray-400 hover:text-white transition-colors">
+                        <i id="volume-icon" class="fa-solid fa-volume-high w-5"></i>
+                    </button>
+                    <input type="range" id="remote-volume-bar" min="0" max="100" value="80" class="flex-grow accent-red-500" oninput="changeVolume(this.value)">
+                    <span id="remote-volume-label" class="text-xs font-mono font-bold text-gray-400 w-8 text-right">80%</span>
+                </div>
+
+                <!-- Cast / Search Feature -->
+                <div class="space-y-3">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400">Search or Cast YouTube URL</label>
+                    <div class="flex gap-2">
+                        <div class="relative flex-grow">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500 pointer-events-none">
+                                <i class="fa-brands fa-youtube"></i>
+                            </span>
+                            <input type="text" id="search-query" placeholder="Type video name or paste link..." class="w-full bg-gray-950 border border-gray-800 focus:border-red-500 rounded-xl pl-9 pr-3 py-3 text-sm text-white placeholder-gray-600 outline-none transition-all">
+                        </div>
+                        <button onclick="castVideo()" class="px-5 py-3 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl shadow-lg shadow-red-600/20 hover:shadow-red-500/30 transition-all flex items-center gap-1.5">
+                            <i class="fa-solid fa-paper-plane text-xs"></i>
+                            <span>Cast</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ambient & Music Instant Cast Library -->
+                <div class="space-y-2">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400">Quick Vibes / Curated Music</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="castTrack('Lofi Hip Hop Live', 'jfKfPfyJRdk')" class="flex items-center gap-2 p-2.5 bg-gray-950/40 hover:bg-gray-800/50 border border-gray-800 hover:border-red-500/40 rounded-xl text-left transition-all">
+                            <div class="w-8 h-8 bg-red-500/10 text-red-400 rounded-lg flex items-center justify-center text-xs flex-shrink-0"><i class="fa-solid fa-mug-hot"></i></div>
+                            <span class="text-xs font-bold truncate">Lofi Beats</span>
+                        </button>
+                        <button onclick="castTrack('Synthwave Mix', '4xDzrJKXOOY')" class="flex items-center gap-2 p-2.5 bg-gray-950/40 hover:bg-gray-800/50 border border-gray-800 hover:border-purple-500/40 rounded-xl text-left transition-all">
+                            <div class="w-8 h-8 bg-purple-500/10 text-purple-400 rounded-lg flex items-center justify-center text-xs flex-shrink-0"><i class="fa-solid fa-bolt"></i></div>
+                            <span class="text-xs font-bold truncate">Synthwave</span>
+                        </button>
+                        <button onclick="castTrack('Coffee Shop Jazz', '3G96_E_vFm4')" class="flex items-center gap-2 p-2.5 bg-gray-950/40 hover:bg-gray-800/50 border border-gray-800 hover:border-amber-500/40 rounded-xl text-left transition-all">
+                            <div class="w-8 h-8 bg-amber-500/10 text-amber-400 rounded-lg flex items-center justify-center text-xs flex-shrink-0"><i class="fa-solid fa-music"></i></div>
+                            <span class="text-xs font-bold truncate">Smooth Jazz</span>
+                        </button>
+                        <button onclick="castTrack('Cozy Acoustic Rain', 'h4rU7aV1b20')" class="flex items-center gap-2 p-2.5 bg-gray-950/40 hover:bg-gray-800/50 border border-gray-800 hover:border-cyan-500/40 rounded-xl text-left transition-all">
+                            <div class="w-8 h-8 bg-cyan-500/10 text-cyan-400 rounded-lg flex items-center justify-center text-xs flex-shrink-0"><i class="fa-solid fa-cloud-showers-water"></i></div>
+                            <span class="text-xs font-bold truncate">Acoustic & Rain</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Notification Toast Element -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 transform translate-y-20 opacity-0 transition-all duration-300 px-5 py-3 rounded-xl shadow-xl text-sm font-semibold flex items-center gap-2.5 border">
+        <i id="toast-icon" class="fa-solid"></i>
+        <span id="toast-message">Notification here</span>
+    </div>
+
+    <!-- App Footer -->
+    <footer class="w-full text-center py-6 text-xs text-gray-500 border-t border-gray-800/40 mt-12 bg-gray-950/20">
+        <p>© 2026 TubeCast. Open index.html on both screens to connect.</p>
+    </footer>
+
+    <script>
+        // Core App State Configuration
+        let isHost = false;
+        let isConnected = false;
+        let peer = null;
+        let activeConnection = null;
+        let ytPlayer = null;
+        let isMuted = false;
+        let activeVolume = 80;
+        let isUserScrubbing = false;
+        let syncInterval = null;
+
+        // Custom Pairing Code Generator
+        function generateShortCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // No confusing chars like 1, I, O, 0
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        // Parse YouTube URL to extract unique video ID
+        function extractVideoId(url) {
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const match = url.match(regExp);
+            return (match && match[2].length === 11) ? match[2] : null;
+        }
+
+        // Show elegant custom visual feedback (replaces default browser alerts)
+        function showNotification(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            const msgSpan = document.getElementById('toast-message');
+
+            msgSpan.textContent = message;
+            
+            // Clean styling classes
+            toast.className = "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 transform transition-all duration-300 px-5 py-3 rounded-xl shadow-xl text-sm font-semibold flex items-center gap-2.5 border";
+            
+            if (type === 'success') {
+                toast.classList.add('bg-green-500/10', 'border-green-500/30', 'text-green-400', 'glow-green');
+                icon.className = "fa-solid fa-circle-check text-green-400";
+            } else if (type === 'error') {
+                toast.classList.add('bg-red-500/10', 'border-red-500/30', 'text-red-400', 'glow-red');
+                icon.className = "fa-solid fa-triangle-exclamation text-red-400";
+            } else {
+                toast.classList.add('bg-blue-500/10', 'border-blue-500/30', 'text-blue-400', 'glow-blue');
+                icon.className = "fa-solid fa-circle-info text-blue-400";
+            }
+
+            // Animate In
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            
+            // Animate Out
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // Laptop Mode Setup Flow
+        function initHost() {
+            isHost = true;
+            document.getElementById('selection-screen').classList.add('hidden');
+            document.getElementById('host-screen').classList.remove('hidden');
+            
+            // Loading screen updates
+            const badge = document.getElementById('connection-badge');
+            badge.classList.remove('hidden');
+            badge.className = "px-3 py-1 bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-semibold rounded-full flex items-center gap-1.5";
+            document.getElementById('badge-text').innerText = "Connecting Server...";
+
+            const hostCode = generateShortCode();
+            document.getElementById('pairing-code').innerText = hostCode;
+
+            // Generate Peer Connection
+            const peerId = `tubecast-${hostCode}`;
+            peer = new Peer(peerId);
+
+            peer.on('open', (id) => {
+                console.log('Host initialized with Peer ID: ' + id);
+                document.getElementById('badge-text').innerText = "Waiting for Remote";
+                
+                // Configure QR Code link
+                const qrUrl = `${window.location.origin}${window.location.pathname}?code=${hostCode}`;
+                
+                // Clear any existing QR block
+                document.getElementById('qrcode').innerHTML = "";
+                new QRCode(document.getElementById("qrcode"), {
+                    text: qrUrl,
+                    width: 140,
+                    height: 140,
+                    colorDark : "#0a0515",
+                    colorLight : "#ffffff",
+                    correctLevel : QRCode.CorrectLevel.M
+                });
+            });
+
+            // Listen for mobile remotes connecting
+            peer.on('connection', (conn) => {
+                activeConnection = conn;
+                handleIncomingConnection();
+            });
+
+            peer.on('error', (err) => {
+                console.error("PeerJS error:", err);
+                if (err.type === 'unavailable-id') {
+                    showNotification('ID taken. Generating new pair token...', 'error');
+                    setTimeout(() => initHost(), 2000);
+                } else {
+                    showNotification('Connection Server Error. Please refresh.', 'error');
+                }
+            });
+
+            // Initialize YouTube Player Frame Integration
+            loadYoutubeIframeAPI();
+        }
+
+        // Copy QR Code link to Clipboard instantly
+        function copyPairingLink() {
+            const hostCode = document.getElementById('pairing-code').innerText;
+            const tempUrl = `${window.location.origin}${window.location.pathname}?code=${hostCode}`;
+            
+            // Safe execution across all environments via deprecated execCommand for fallback compatibility
+            const el = document.createElement('textarea');
+            el.value = tempUrl;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            document.body.removeChild(el);
+
+            showNotification("Direct pairing link copied to clipboard!", "success");
+        }
+
+        // Remote Controller Initialization
+        function initRemoteView() {
+            isHost = false;
+            document.getElementById('selection-screen').classList.add('hidden');
+            document.getElementById('remote-screen').classList.remove('hidden');
+            
+            const badge = document.getElementById('connection-badge');
+            badge.classList.remove('hidden');
+            badge.className = "px-3 py-1 bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-semibold rounded-full flex items-center gap-1.5";
+            document.getElementById('badge-text').innerText = "Configure Remote";
+        }
+
+        // Connect from smartphone to computer using input code
+        function connectToHost(codeFromUrl = null) {
+            const inputCode = codeFromUrl || document.getElementById('join-code-input').value.trim().toUpperCase();
+            if (!inputCode || inputCode.length !== 4) {
+                showNotification("Please enter a valid 4-character pairing code.", "error");
+                return;
+            }
+
+            document.getElementById('badge-text').innerText = "Linking to Laptop...";
+            
+            // Initialize own remote peer
+            peer = new Peer();
+            
+            peer.on('open', () => {
+                const targetHostId = `tubecast-${inputCode}`;
+                const conn = peer.connect(targetHostId);
+                
+                conn.on('open', () => {
+                    activeConnection = conn;
+                    isConnected = true;
+                    handleRemoteConnectionEstablished();
+                });
+
+                conn.on('data', (data) => {
+                    handleHostPayload(data);
+                });
+
+                conn.on('close', () => {
+                    handleConnectionDisconnected();
+                });
+
+                conn.on('error', (err) => {
+                    console.error("Connection link failure: ", err);
+                    showNotification("Could not bind to laptop. Verify pairing code.", "error");
+                    document.getElementById('badge-text').innerText = "Configure Remote";
+                });
+            });
+        }
+
+        // Connection events handlers
+        function handleIncomingConnection() {
+            isConnected = true;
+            document.getElementById('remote-count-label').innerHTML = `<span class="text-green-500 font-bold"><i class="fa-solid fa-mobile-screen mr-1"></i> Active Remote Connected</span>`;
+            
+            const badge = document.getElementById('connection-badge');
+            badge.className = "px-3 py-1 bg-green-500/10 border border-green-500/20 text-green-400 text-xs font-semibold rounded-full flex items-center gap-1.5";
+            document.getElementById('badge-text').innerText = "Connected";
+
+            showNotification("Remote controller connected successfully!", "success");
+
+            // Setup direct socket data stream
+            activeConnection.on('data', (data) => {
+                handleRemotePayload(data);
+            });
+
+            activeConnection.on('close', () => {
+                handleConnectionDisconnected();
+            });
+
+            // Immediately send current state to newly connected client remote
+            syncStateToRemote();
+            
+            // Start continuous status feedback heartbeat loop
+            if (syncInterval) clearInterval(syncInterval);
+            syncInterval = setInterval(syncStateToRemote, 1000);
+        }
+
+        function handleRemoteConnectionEstablished() {
+            document.getElementById('remote-pairing-box').classList.add('hidden');
+            document.getElementById('remote-controls').classList.remove('hidden');
+            
+            const badge = document.getElementById('connection-badge');
+            badge.className = "px-3 py-1 bg-green-500/10 border border-green-500/20 text-green-400 text-xs font-semibold rounded-full flex items-center gap-1.5";
+            document.getElementById('badge-text').innerText = "Remote Connected";
+
+            showNotification("Successfully paired to your Laptop!", "success");
+        }
+
+        function handleConnectionDisconnected() {
+            isConnected = false;
+            activeConnection = null;
+            if (syncInterval) clearInterval(syncInterval);
+
+            showNotification("Connection lost. Reconnecting...", "error");
+            
+            const badge = document.getElementById('connection-badge');
+            badge.className = "px-3 py-1 bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-semibold rounded-full flex items-center gap-1.5";
+            document.getElementById('badge-text').innerText = "Disconnected";
+
+            if (isHost) {
+                document.getElementById('remote-count-label').innerHTML = `<span class="text-yellow-500 font-bold">Waiting for connection...</span>`;
+            } else {
+                document.getElementById('remote-controls').classList.add('hidden');
+                document.getElementById('remote-pairing-box').classList.remove('hidden');
+            }
+        }
+
+        // Loading official YouTube Player Library safely
+        function loadYoutubeIframeAPI() {
+            const tag = document.createElement('script');
+            tag.src = "https://www.youtube.com/iframe_api";
+            const firstScriptTag = document.getElementsByTagName('script')[0];
+            firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+        }
+
+        // Triggers once API is ready to accept instantiations
+        function onYouTubeIframeAPIReady() {
+            ytPlayer = new YT.Player('player', {
+                height: '100%',
+                width: '100%',
+                videoId: '', 
+                playerVars: {
+                    'playsinline': 1,
+                    'controls': 1, // Keep native controls visible as fallback control option on host
+                    'rel': 0,
+                    'modestbranding': 1
+                },
+                events: {
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange
+                }
+            });
+        }
+
+        function onPlayerReady(event) {
+            console.log("YouTube Player is fully loaded and ready to accept cast events.");
+            event.target.setVolume(activeVolume);
+        }
+
+        // Send playback sync packets down to phone remote
+        function onPlayerStateChange(event) {
+            updateHostStatusBadge(event.data);
+            syncStateToRemote();
+        }
+
+        function updateHostStatusBadge(state) {
+            const dot = document.querySelector('#player-status-dot span');
+            const label = document.getElementById('player-status-label');
+            const placeholder = document.getElementById('player-placeholder');
+
+            if (placeholder && ytPlayer.getVideoData().video_id) {
+                placeholder.classList.add('hidden');
+            }
+
+            switch(state) {
+                case YT.PlayerState.PLAYING:
+                    dot.className = "w-2 h-2 rounded-full bg-green-500 animate-pulse";
+                    label.innerText = "Playing";
+                    break;
+                case YT.PlayerState.PAUSED:
+                    dot.className = "w-2 h-2 rounded-full bg-yellow-500";
+                    label.innerText = "Paused";
+                    break;
+                case YT.PlayerState.BUFFERING:
+                    dot.className = "w-2 h-2 rounded-full bg-blue-500 animate-pulse";
+                    label.innerText = "Buffering";
+                    break;
+                default:
+                    dot.className = "w-2 h-2 rounded-full bg-gray-500";
+                    label.innerText = "Idle";
+            }
+
+            // Sync text display values on Laptop screen
+            const videoData = ytPlayer.getVideoData();
+            if (videoData && videoData.title) {
+                document.getElementById('host-track-title').innerText = videoData.title;
+                document.getElementById('host-track-channel').innerText = videoData.author || "YouTube Streamer";
+            }
+        }
+
+        // Sync payload structure from Host (Laptop) to Remote (Phone)
+        function syncStateToRemote() {
+            if (!isConnected || !activeConnection || !ytPlayer || !ytPlayer.getVideoData) return;
+
+            const videoData = ytPlayer.getVideoData();
+            const payload = {
+                type: 'state-sync',
+                isPlaying: ytPlayer.getPlayerState() === YT.PlayerState.PLAYING,
+                currentTime: ytPlayer.getCurrentTime() || 0,
+                duration: ytPlayer.getDuration() || 0,
+                volume: ytPlayer.getVolume() || 0,
+                isMuted: ytPlayer.isMuted() || false,
+                title: videoData.title || '',
+                author: videoData.author || '',
+                videoId: videoData.video_id || ''
+            };
+
+            activeConnection.send(payload);
+        }
+
+        // Executed on Host: Listens for commands coming from Phone
+        function handleRemotePayload(data) {
+            if (!ytPlayer) return;
+
+            switch (data.action) {
+                case 'play':
+                    ytPlayer.playVideo();
+                    break;
+                case 'pause':
+                    ytPlayer.pauseVideo();
+                    break;
+                case 'seek':
+                    ytPlayer.seekTo(data.time, true);
+                    break;
+                case 'seekBack10':
+                    ytPlayer.seekTo(Math.max(0, ytPlayer.getCurrentTime() - 10), true);
+                    break;
+                case 'seekForward10':
+                    ytPlayer.seekTo(Math.min(ytPlayer.getDuration(), ytPlayer.getCurrentTime() + 10), true);
+                    break;
+                case 'volume':
+                    ytPlayer.setVolume(data.value);
+                    if (data.value > 0) ytPlayer.unMute();
+                    break;
+                case 'mute':
+                    if (data.value) ytPlayer.mute();
+                    else ytPlayer.unMute();
+                    break;
+                case 'cast':
+                    if (data.videoId) {
+                        ytPlayer.loadVideoById(data.videoId);
+                    } else if (data.searchQuery) {
+                        // Using native searching support within API to load the closest matching results
+                        ytPlayer.loadPlaylist({
+                            listType: 'search',
+                            list: data.searchQuery
+                        });
+                        showNotification(`Searching & casting: "${data.searchQuery}"`, "success");
+                    }
+                    break;
+            }
+        }
+
+        // Executed on Remote (Phone): Receives track sync telemetry from Laptop
+        function handleHostPayload(data) {
+            if (data.type === 'state-sync') {
+                // SELF-HEALING ACTION: If the phone is receiving states but the UI is stuck on the pairing screen
+                if (!isConnected || !document.getElementById('remote-pairing-box').classList.contains('hidden')) {
+                    console.log("Self-healing: Force-promoted state connection due to active inbound stream.");
+                    isConnected = true;
+                    handleRemoteConnectionEstablished();
+                }
+
+                // Track Title & Channel Author
+                document.getElementById('remote-track-title').innerText = data.title || "No media playing";
+                document.getElementById('remote-track-channel').innerText = data.author || "Ready to cast";
+
+                // Setup dynamic thumbnail cover image
+                if (data.videoId) {
+                    document.getElementById('remote-thumbnail').src = `https://img.youtube.com/vi/${data.videoId}/mqdefault.jpg`;
+                }
+
+                // Play / Pause Icon Styling State
+                const playIcon = document.getElementById('remote-play-icon');
+                if (data.isPlaying) {
+                    playIcon.className = "fa-solid fa-pause text-2xl";
+                } else {
+                    playIcon.className = "fa-solid fa-play text-2xl ml-1";
+                }
+
+                // If remote user is actively sliding track range slider, skip updates to prevent sliding stuttering
+                if (!isUserScrubbing) {
+                    const progressSlider = document.getElementById('remote-progress-bar');
+                    if (data.duration > 0) {
+                        progressSlider.max = Math.floor(data.duration);
+                        progressSlider.value = Math.floor(data.currentTime);
+                    } else {
+                        progressSlider.value = 0;
+                    }
+                    
+                    document.getElementById('remote-current-time').innerText = formatTime(data.currentTime);
+                    document.getElementById('remote-duration').innerText = formatTime(data.duration);
+                }
+
+                // Volume sync states
+                const volumeSlider = document.getElementById('remote-volume-bar');
+                const volumeLabel = document.getElementById('remote-volume-label');
+                const volIcon = document.getElementById('volume-icon');
+
+                if (!isUserScrubbing) {
+                    volumeSlider.value = data.volume;
+                    volumeLabel.innerText = `${data.volume}%`;
+                }
+
+                // Mute status graphic styling
+                if (data.isMuted || data.volume === 0) {
+                    volIcon.className = "fa-solid fa-volume-xmark text-red-500 w-5";
+                } else if (data.volume < 40) {
+                    volIcon.className = "fa-solid fa-volume-low text-gray-400 w-5";
+                } else {
+                    volIcon.className = "fa-solid fa-volume-high text-gray-400 w-5";
+                }
+            }
+        }
+
+        // Format numerical seconds to user friendly 0:00 structure
+        function formatTime(secs) {
+            if (isNaN(secs) || secs === undefined) return "0:00";
+            const minutes = Math.floor(secs / 60);
+            const seconds = Math.floor(secs % 60);
+            return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+        }
+
+        // Remote triggers back to the laptop connection node
+        function sendRemoteCommand(action, value = null) {
+            if (!isConnected || !activeConnection) {
+                showNotification("No paired computer found to cast commands.", "error");
+                return;
+            }
+            activeConnection.send({ action, value });
+        }
+
+        function togglePlayPause() {
+            const isCurrentlyPlaying = document.getElementById('remote-play-icon').classList.contains('fa-pause');
+            if (isCurrentlyPlaying) {
+                sendRemoteCommand('pause');
+            } else {
+                sendRemoteCommand('play');
+            }
+        }
+
+        function onScrubStart() {
+            isUserScrubbing = true;
+        }
+
+        function onScrubEnd(val) {
+            isUserScrubbing = false;
+            sendRemoteCommand('seek', parseFloat(val));
+        }
+
+        function changeVolume(value) {
+            document.getElementById('remote-volume-label').innerText = `${value}%`;
+            sendRemoteCommand('volume', parseInt(value));
+        }
+
+        function toggleMute() {
+            const volIcon = document.getElementById('volume-icon');
+            const isMutedNow = volIcon.classList.contains('fa-volume-xmark');
+            sendRemoteCommand('mute', !isMutedNow);
+        }
+
+        // Caster interface search submit trigger
+        function castVideo() {
+            const inputVal = document.getElementById('search-query').value.trim();
+            if (!inputVal) {
+                showNotification("Input YouTube URL or Search term", "error");
+                return;
+            }
+
+            const videoId = extractVideoId(inputVal);
+            if (videoId) {
+                sendRemoteCommand('cast', { videoId: videoId });
+                showNotification("Casting YouTube Video Link...", "success");
+            } else {
+                sendRemoteCommand('cast', { searchQuery: inputVal });
+            }
+            document.getElementById('search-query').value = "";
+        }
+
+        // Vibe playlist tile buttons trigger
+        function castTrack(name, id) {
+            sendRemoteCommand('cast', { videoId: id });
+            showNotification(`Launching: ${name}`, "success");
+        }
+
+        // Check url query parameter values on load to trigger auto remote setup
+        window.onload = function () {
+            // Check for file or content schemas to warn users about potential connection blocks
+            const isLocalFile = window.location.protocol === 'file:' || window.location.href.startsWith('content:');
+            if (isLocalFile) {
+                document.getElementById('protocol-warning').classList.remove('hidden');
+            }
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const autoCode = urlParams.get('code');
+            
+            if (autoCode) {
+                initRemoteView();
+                document.getElementById('join-code-input').value = autoCode.toUpperCase();
+                // Delay slightly to allow PeerJS stack frames to register properly
+                setTimeout(() => {
+                    connectToHost(autoCode.toUpperCase());
+                }, 800);
+            }
+        }
+    </script>
+</body>
+</html>
